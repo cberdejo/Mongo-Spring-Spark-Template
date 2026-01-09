@@ -1,0 +1,58 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    environment:
+      MONGO_INITDB_DATABASE: demo
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+
+  backend-api:
+      build:
+        context: ./backend-api
+        dockerfile: Dockerfile
+      container_name: backend-api
+      depends_on:
+        mongo:
+          condition: service_healthy
+      env_file: .env
+      ports:
+        - "8080:8080"
+
+  spark-job:
+      build:
+        context: ./spark-batch
+        dockerfile: Dockerfile
+      container_name: spark-job
+      depends_on:
+        mongo:
+          condition: service_healthy
+      env_file: .env
+
+      volumes:
+        # Mount CSV from host to /opt/app/data inside container
+        - ./spark-batch/data:/opt/app/data:ro
+      # Run job once and exit
+      command: >
+        /opt/bitnami/spark/bin/spark-submit
+        --master local[*]
+        --class com.example.spark.BatchDataframes
+        --packages org.mongodb.spark:mongo-spark-connector_2.12:10.3.0
+        /opt/app/app.jar
+        ${CSV_PATH}
+      # To view the UI, add: ports: ["4040:4040"] and don't disable it in the code
+
+
+volumes:
+  mongo_data:
+
+
